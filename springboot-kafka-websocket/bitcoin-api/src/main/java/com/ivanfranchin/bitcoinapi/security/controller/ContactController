@@ -1,0 +1,52 @@
+package com.ivanfranchin.bitcoinapi.controller;
+
+import com.ivanfranchin.bitcoinapi.entity.Contact;
+import com.ivanfranchin.bitcoinapi.entity.User;
+import com.ivanfranchin.bitcoinapi.repository.ContactRepository;
+import com.ivanfranchin.bitcoinapi.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.security.Principal;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/contacts")
+@RequiredArgsConstructor
+public class ContactController {
+
+  private final ContactRepository contacts;
+  private final UserRepository users;
+
+  record ContactDto(Long id, String username, String email) {
+    static ContactDto from(Contact c) {
+      User t = c.getTarget();
+      return new ContactDto(c.getId(), t.getUsername(), t.getEmail());
+    }
+  }
+
+  record AddRequest(String email) {}
+
+  @GetMapping
+  public List<ContactDto> list(Principal principal) {
+    return contacts.findByOwnerEmailOrderByCreatedAtDesc(principal.getName())
+        .stream().map(ContactDto::from).toList();
+  }
+
+  @PostMapping
+  public ResponseEntity<?> add(@RequestBody AddRequest req, Principal principal) {
+    String me = principal.getName();
+    if (me.equalsIgnoreCase(req.email())) return ResponseEntity.badRequest().body("Cannot add yourself");
+
+    User owner = users.findByEmail(me).orElseThrow();
+    User target = users.findByEmail(req.email()).orElse(null);
+    if (target == null) return ResponseEntity.notFound().build();
+
+    if (contacts.findByOwnerEmailAndTargetEmail(me, req.email()).isPresent())
+      return ResponseEntity.ok().build();
+
+    contacts.save(new Contact(owner, target));
+    return ResponseEntity.ok().build();
+  }
+}
